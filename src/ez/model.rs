@@ -197,7 +197,8 @@ pub struct TransmissionLine {
     pub end2: TlEnd2,
     /// Characteristic impedance, ohms, as stored: a negative value means reversed.
     pub z0_ohm: f32,
-    /// Electrical length in metres; `None` means the actual distance between the ends.
+    /// Length in metres, or electrical degrees when negative; `None` means the
+    /// actual distance between the ends.
     pub length_m: Option<f32>,
     pub velocity_factor: f32,
     /// Loss, dB per metre (chunk `0x0e`); 0 when lossless or absent.

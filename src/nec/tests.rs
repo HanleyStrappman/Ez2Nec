@@ -459,6 +459,27 @@ fn transmission_lines() {
 }
 
 #[test]
+fn negative_line_length_is_electrical_degrees() {
+    let mut m = two_wires();
+    let to2 = TlEnd2::Wire {
+        wire: 2,
+        position_pct: 50.0,
+    };
+    m.transmission_lines = vec![line(to2, 50.0, Some(-90.0), 0.66)];
+    assert_eq!(cards(&deck(&m, Engine::Nec2), "TL"), ["1 11 2 11 50 5.278036 0 0 0 0"]);
+    m.transmission_lines = vec![line(TlEnd2::ShortedStub, 450.0, Some(-48.0), 0.95)];
+    assert_eq!(
+        cards(&deck(&m, Engine::Nec4), "TL"),
+        ["1 11 9901 1 450 2.814953 0 0 1E10 0"]
+    );
+
+    m.sweep = sweep(14.0, 14.2, 0.1);
+    let d = swept(&m, Engine::Nec4).unwrap();
+    assert_eq!(cards(&d, "FR").len(), 3);
+    assert_eq!(cards(&d, "TL")[2], "1 11 9901 1 450 2.814953 0 0 1E10 0");
+}
+
+#[test]
 fn shorted_stub() {
     let mut m = base();
     m.transmission_lines = vec![line(TlEnd2::ShortedStub, 450.0, Some(1.2192), 1.0)];

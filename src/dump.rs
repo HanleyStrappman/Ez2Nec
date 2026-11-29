@@ -233,6 +233,7 @@ pub fn dump(file: &EzFile) -> String {
         let _ = writeln!(o, "\nTransmission lines ({}):", m.transmission_lines.len());
         for (i, t) in m.transmission_lines.iter().enumerate() {
             let length = match t.length_m {
+                Some(l) if l < 0.0 => format!("length {} deg", f(-l)),
                 Some(l) => format!("length {} {}", len(l), unit.symbol()),
                 None => "actual distance".to_string(),
             };

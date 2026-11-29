@@ -646,6 +646,15 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
             )));
         }
         let lossy = t.loss_db_per_m != 0.0;
+        // A negative length is electrical degrees; this is the physical length.
+        let length_m = t.length_m.map(|l| {
+            if l < 0.0 {
+                varies = true;
+                -l as f64 / 360.0 * SPEED_OF_LIGHT_M_PER_US / f_mhz * vf
+            } else {
+                l as f64
+            }
+        });
         if t.loss_second != 0.0 {
             w.note(format!(
                 "transmission line {no}: the second loss value is not 0; its meaning is unknown and it is not used"
@@ -657,7 +666,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                 let (tb, sb) = (*wire as i64, b.segment);
                 let distance = norm(sub(g.position(t.wire_a, a), g.position(*wire, b)));
                 if lossy {
-                    let length = t.length_m.map_or(distance, |l| l as f64);
+                    let length = length_m.unwrap_or(distance);
                     let (y11, mut y12) = elements::lossy_line(z0, length, vf, t.loss_db_per_m as f64, f_mhz);
                     if t.reversed() {
                         y12 = -y12;
@@ -674,8 +683,8 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                 } else {
                     // NEC's TL card takes the electrical length; 0 means the
                     // distance between the two segments.
-                    let length = match t.length_m {
-                        Some(l) => l as f64 / vf,
+                    let length = match length_m {
+                        Some(l) => l / vf,
                         None if vf == 1.0 => 0.0,
                         None => distance / vf,
                     };
@@ -683,7 +692,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                 }
             }
             TlEnd2::ShortedStub | TlEnd2::OpenStub => {
-                let Some(length) = t.length_m else {
+                let Some(length) = length_m else {
                     return Err(ConvertError(format!("transmission line {no} is a stub with no length")));
                 };
                 let open = t.end2 == TlEnd2::OpenStub;
@@ -695,7 +704,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                     } else {
                         elements::lossy_shorted_stub
                     };
-                    let y = stub(z0, length as f64, vf, t.loss_db_per_m as f64, f_mhz);
+                    let y = stub(z0, length, vf, t.loss_db_per_m as f64, f_mhz);
                     networks.card("NT", &[ta, sa, d, 1], &[y.re, y.im, 0.0, 0.0, 0.0, 0.0])?;
                     varies = true;
                     w.note(format!(
@@ -705,7 +714,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                     // As EZNEC writes it: a short is a large admittance across
                     // the dummy segment, an open end is none.
                     let end = if open { 0.0 } else { STUB_SHORT_S };
-                    networks.card("TL", &[ta, sa, d, 1], &[z0, length as f64 / vf, 0.0, 0.0, end, 0.0])?;
+                    networks.card("TL", &[ta, sa, d, 1], &[z0, length / vf, 0.0, 0.0, end, 0.0])?;
                 }
                 w.note(format!(
                     "transmission line {no} is {kind} stub; wire {d} is a dummy that carries its far end"
