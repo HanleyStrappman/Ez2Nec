@@ -683,7 +683,15 @@ fn buried_wires_use_ge_minus_one() {
         }],
     };
     m.wires = vec![wire([0.0, 0.0, -1.0], [0.0, 0.0, 30.0], 31)];
-    assert_eq!(cards(&deck(&m, Engine::Nec4), "GE"), ["-1"]);
+    let d = deck(&m, Engine::Nec4);
+    assert_eq!(cards(&d, "GE"), ["-1"]);
+    assert!(!d.notes.iter().any(|n| n.contains("NEC-2 cannot")));
+    let d = deck(&m, Engine::Nec2);
+    assert!(
+        d.notes
+            .iter()
+            .any(|n| n.contains("wires go below z = 0, which NEC-2 cannot model"))
+    );
     m.wires = vec![wire([0.0, 0.0, 0.0], [0.0, 0.0, 30.0], 30)];
     assert_eq!(cards(&deck(&m, Engine::Nec4), "GE"), ["1"]);
 }

@@ -797,6 +797,9 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                         &[2, 0, 0, 0],
                         &[first.rel_permittivity as f64, first.conductivity_s_per_m as f64],
                     )?;
+                    if below_ground && engine == Engine::Nec2 {
+                        w.note("wires go below z = 0, which NEC-2 cannot model");
+                    }
                     if let Some(second) = media.get(1) {
                         gd(second, &mut ground)?;
                         cliff = true;
