@@ -553,8 +553,7 @@ fn grounds() {
         assert!(!d.notes.iter().any(|n| n.contains("Real, Fast")));
     }
 
-    // The pre-v4 "Real, Fast" ground is written as high accuracy, as EZNEC
-    // v4 opens it, with a note.
+    // Fast ground is written as high accuracy, with a note.
     let mut fast = m.clone();
     if let Ground::Real { model, .. } = &mut fast.ground {
         *model = RealGroundModel::Fast;

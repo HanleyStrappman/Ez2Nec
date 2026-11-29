@@ -215,7 +215,6 @@ fn unknown_layouts_are_refused() {
     bytes.push(0);
     assert!(read_ez(&bytes).is_err());
 
-    // Four zero bytes are taken as the end only at the very end.
     let mut bytes = Ez::base().bytes();
     bytes.extend([0, 0, 0, 0, 0x0c, 0, 0x04, 0]);
     assert!(read_ez(&bytes).is_err());
@@ -426,8 +425,6 @@ fn loads() {
         }
     );
 
-    // Old files with a blank load type: 'Z' at 0x50 means R + jX, and 'S'
-    // Laplace (the rows hold coefficients, with R + jX = 0).
     e.h8(0x75, b' ').h8(0x50, b'Z');
     assert!(matches!(e.read().model.loads[0].value, LoadValue::Impedance { .. }));
     e.h8(0x50, b'S');
@@ -622,7 +619,6 @@ fn options_chunk(a: &str, b: &str, sweep: [f32; 3]) -> Vec<u8> {
 
 #[test]
 fn options_strings_that_dont_fit_keep_the_sweep() {
-    // The first length at +7 and 0 at +9, as in a file made by MultiNEC.
     let mut d = options_chunk("", "C:\\EZW\\$Sweep$.txt", [7.0, 7.3, 0.1]);
     put(&mut d, 7, &11i16.to_le_bytes());
     d.splice(33..33, *b"$Freqs$.txt");

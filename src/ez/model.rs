@@ -250,9 +250,6 @@ pub enum Ground {
 pub enum RealGroundModel {
     Mininec,
     HighAccuracy,
-    /// "Real, Fast (reflection coefficient)", from EZNEC before v4.0. EZNEC
-    /// v4 and later open it as the high-accuracy ground, and so does the
-    /// deck writer.
     Fast,
 }
 
@@ -324,9 +321,7 @@ impl SavedBy {
             return None;
         }
         if c < 10_000_000 {
-            // The v5 pre-release builds: 500009 is "vA5.0.9 Alpha" and
-            // 501003 "vB5.0.3 Beta" in files that also carry chunk 0x65:
-            // major × 100000 + stage × 1000 + build, with no minor number.
+            // v5 alpha and beta builds.
             let stage = match (c / 1_000) % 100 {
                 0 => "A",
                 1 => "B",
