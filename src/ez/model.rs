@@ -203,8 +203,8 @@ pub struct TransmissionLine {
     pub velocity_factor: f32,
     /// Loss, dB per metre (chunk `0x0e`); 0 when lossless or absent.
     pub loss_db_per_m: f32,
-    /// Second value stored with the loss; 0 in every file seen.
-    pub loss_second: f32,
+    /// Frequency at which the loss applies.
+    pub loss_freq_mhz: f32,
 }
 
 impl TransmissionLine {

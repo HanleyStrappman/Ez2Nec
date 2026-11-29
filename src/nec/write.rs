@@ -82,6 +82,7 @@ impl std::error::Error for ConvertError {}
 /// Dummy wires (for NEC-2 current sources and for stubs) get tags from here
 /// up, far from any real wire. necQt's model checks skip these tags.
 const DUMMY_TAG: usize = 9901;
+const ENGINE_SPEED_OF_LIGHT_M_PER_US: f64 = 299.8;
 /// A shorted stub's far end: this conductance across the dummy segment.
 const STUB_SHORT_S: f64 = 1e10;
 const SQRT2: f64 = std::f64::consts::SQRT_2;
@@ -646,20 +647,25 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
             )));
         }
         let lossy = t.loss_db_per_m != 0.0;
-        // A negative length is electrical degrees; this is the physical length.
-        let length_m = t.length_m.map(|l| {
-            if l < 0.0 {
-                varies = true;
-                -l as f64 / 360.0 * SPEED_OF_LIGHT_M_PER_US / f_mhz * vf
+        let loss = t.loss_db_per_m as f64
+            * if t.loss_freq_mhz > 0.0 {
+                (f_mhz / t.loss_freq_mhz as f64).sqrt()
             } else {
-                l as f64
-            }
-        });
-        if t.loss_second != 0.0 {
-            w.note(format!(
-                "transmission line {no}: the second loss value is not 0; its meaning is unknown and it is not used"
-            ));
+                1.0
+            };
+        // A negative length is electrical degrees.
+        let degrees = t.length_m.filter(|&l| l < 0.0).map(|l| -l as f64);
+        if degrees.is_some() {
+            varies = true;
         }
+        let length_m = t.length_m.map(|l| match degrees {
+            Some(d) => d / 360.0 * SPEED_OF_LIGHT_M_PER_US / f_mhz * vf,
+            None => l as f64,
+        });
+        let tl_length = |physical_m: f64| match degrees {
+            Some(d) => d / 360.0 * ENGINE_SPEED_OF_LIGHT_M_PER_US / f_mhz,
+            None => physical_m / vf,
+        };
         match &t.end2 {
             TlEnd2::Wire { wire, position_pct } => {
                 let b = g.attach(*wire, *position_pct);
@@ -667,7 +673,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                 let distance = norm(sub(g.position(t.wire_a, a), g.position(*wire, b)));
                 if lossy {
                     let length = length_m.unwrap_or(distance);
-                    let (y11, mut y12) = elements::lossy_line(z0, length, vf, t.loss_db_per_m as f64, f_mhz);
+                    let (y11, mut y12) = elements::lossy_line(z0, length, vf, loss, f_mhz);
                     if t.reversed() {
                         y12 = -y12;
                     }
@@ -684,7 +690,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                     // NEC's TL card takes the electrical length; 0 means the
                     // distance between the two segments.
                     let length = match length_m {
-                        Some(l) => l / vf,
+                        Some(l) => tl_length(l),
                         None if vf == 1.0 => 0.0,
                         None => distance / vf,
                     };
@@ -704,7 +710,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                     } else {
                         elements::lossy_shorted_stub
                     };
-                    let y = stub(z0, length, vf, t.loss_db_per_m as f64, f_mhz);
+                    let y = stub(z0, length, vf, loss, f_mhz);
                     networks.card("NT", &[ta, sa, d, 1], &[y.re, y.im, 0.0, 0.0, 0.0, 0.0])?;
                     varies = true;
                     w.note(format!(
@@ -714,7 +720,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                     // As EZNEC writes it: a short is a large admittance across
                     // the dummy segment, an open end is none.
                     let end = if open { 0.0 } else { STUB_SHORT_S };
-                    networks.card("TL", &[ta, sa, d, 1], &[z0, length / vf, 0.0, 0.0, end, 0.0])?;
+                    networks.card("TL", &[ta, sa, d, 1], &[z0, tl_length(length), 0.0, 0.0, end, 0.0])?;
                 }
                 w.note(format!(
                     "transmission line {no} is {kind} stub; wire {d} is a dummy that carries its far end"
@@ -926,6 +932,7 @@ pub fn write_deck(m: &EzModel, options: &Options) -> Result<Deck, ConvertError> 
         (Some(s), true) => sweep_frequencies(s)?,
         (None, true) => return Err(ConvertError("the model stores no frequency sweep".into())),
     };
+    let frequencies: Vec<f64> = frequencies.iter().map(|&f| number(f, 7).parse().unwrap_or(f)).collect();
     let first = cards_at(m, options, frequencies[0])?;
     let mut notes = first.notes.clone();
     let mut note = |text: String| {

@@ -407,7 +407,7 @@ fn line(end2: TlEnd2, z0: f32, length_m: Option<f32>, vf: f32) -> TransmissionLi
         length_m,
         velocity_factor: vf,
         loss_db_per_m: 0.0,
-        loss_second: 0.0,
+        loss_freq_mhz: 0.0,
     }
 }
 
@@ -442,11 +442,12 @@ fn transmission_lines() {
     let nt = cards(&d, "NT");
     let f: Vec<f64> = nt[0].split(' ').map(|x| x.parse().unwrap()).collect();
     assert_eq!(&f[..4], [1.0, 11.0, 2.0, 11.0]);
-    for (got, want) in f[4..]
+    for ((got, want), half) in f[4..8]
         .iter()
-        .zip([2.6686e-4, -1.647e-3, -1.99e-4, 1.3429e-2, 2.6686e-4, -1.647e-3])
+        .zip([2.6686e-4, -1.647e-3, -1.990e-4, 1.3429e-2])
+        .zip([5e-9, 5e-7, 5e-8, 5e-7])
     {
-        assert!((got - want).abs() < 3e-4 * 1.3429e-2, "{got} {want}");
+        assert!((got - want).abs() <= half, "{got} {want}");
     }
     assert!(nt[0].len() + 3 <= 80, "fits nec2dx's 80 columns: {}", nt[0]);
     assert!(d.notes.iter().any(|n| n.contains("has loss")));
@@ -466,17 +467,39 @@ fn negative_line_length_is_electrical_degrees() {
         position_pct: 50.0,
     };
     m.transmission_lines = vec![line(to2, 50.0, Some(-90.0), 0.66)];
-    assert_eq!(cards(&deck(&m, Engine::Nec2), "TL"), ["1 11 2 11 50 5.278036 0 0 0 0"]);
+    assert_eq!(cards(&deck(&m, Engine::Nec2), "TL"), ["1 11 2 11 50 5.278169 0 0 0 0"]);
     m.transmission_lines = vec![line(TlEnd2::ShortedStub, 450.0, Some(-48.0), 0.95)];
     assert_eq!(
         cards(&deck(&m, Engine::Nec4), "TL"),
-        ["1 11 9901 1 450 2.814953 0 0 1E10 0"]
+        ["1 11 9901 1 450 2.815023 0 0 1E10 0"]
     );
 
     m.sweep = sweep(14.0, 14.2, 0.1);
     let d = swept(&m, Engine::Nec4).unwrap();
     assert_eq!(cards(&d, "FR").len(), 3);
-    assert_eq!(cards(&d, "TL")[2], "1 11 9901 1 450 2.814953 0 0 1E10 0");
+    assert_eq!(cards(&d, "TL")[2], "1 11 9901 1 450 2.815023 0 0 1E10 0");
+}
+
+#[test]
+fn line_loss_goes_as_root_frequency_from_its_loss_frequency() {
+    let mut m = two_wires();
+    let mut l = line(
+        TlEnd2::Wire {
+            wire: 2,
+            position_pct: 50.0,
+        },
+        75.0,
+        Some(3.21),
+        0.66,
+    );
+    l.loss_db_per_m = 0.05;
+    l.loss_freq_mhz = 7.1;
+    m.transmission_lines = vec![l.clone()];
+    let scaled = cards(&deck(&m, Engine::Nec2), "NT");
+    l.loss_db_per_m = 0.05 * 2f32.sqrt();
+    l.loss_freq_mhz = 0.0;
+    m.transmission_lines = vec![l];
+    assert_eq!(scaled, cards(&deck(&m, Engine::Nec2), "NT"));
 }
 
 #[test]
@@ -764,7 +787,7 @@ fn nec5_one_segment_feed_wire() {
         length_m: Some(2.0),
         velocity_factor: 1.0,
         loss_db_per_m: 0.0,
-        loss_second: 0.0,
+        loss_freq_mhz: 0.0,
     }];
     let d = deck(&m, Engine::Nec4);
     assert!(cards(&d, "GW")[2].starts_with("3 1 "));

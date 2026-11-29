@@ -72,9 +72,9 @@ pub fn laplace(numerator: &[f32; 6], denominator: &[f32; 6], f_mhz: f64) -> C {
 
 /// Y11 (= Y22) and Y12 of a transmission line with loss.
 ///
-/// EZNEC treats the loss as conductor loss only: series R = 2·α·Z0 per metre
-/// and no shunt G, with the exact line equations. This matches its export of
-/// a 75 ohm, 1.5 dB/100 ft line to every printed digit.
+/// EZNEC treats the loss as conductor loss only: a series R per metre that
+/// makes the attenuation exactly the given dB/m, and no shunt G, with the
+/// exact line equations.
 pub fn lossy_line(z0: f64, length_m: f64, vf: f64, loss_db_per_m: f64, f_mhz: f64) -> (C, C) {
     let (gamma, zc) = line_constants(z0, vf, loss_db_per_m, f_mhz);
     let gl = gamma * length_m;
@@ -98,7 +98,8 @@ fn line_constants(z0: f64, vf: f64, loss_db_per_m: f64, f_mhz: f64) -> (C, C) {
     let w = omega(f_mhz);
     let v = SPEED_OF_LIGHT_M_PER_US * 1e6 * vf;
     let alpha = loss_db_per_m / (20.0 / std::f64::consts::LN_10);
-    let series = C::new(2.0 * alpha * z0, w * z0 / v);
+    let r = 2.0 * alpha * z0 * (1.0 + (alpha * v / w).powi(2)).sqrt();
+    let series = C::new(r, w * z0 / v);
     let shunt = C::new(0.0, w / (z0 * v));
     ((series * shunt).sqrt(), (series / shunt).sqrt())
 }

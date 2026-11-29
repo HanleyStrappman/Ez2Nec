@@ -277,7 +277,7 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
             CHUNK_OPTIONS => set_once(&mut options, c, read_options(&mut b, &c, &mut notes)?)?,
             CHUNK_INSULATION => set_once(&mut insulation, c, read_insulation(&mut b, &c)?)?,
             CHUNK_WIRE_LOSS => set_once(&mut wire_loss, c, read_pairs(&mut b, &c)?)?,
-            CHUNK_TL_LOSS => set_once(&mut tl_loss, c, read_pairs(&mut b, &c)?)?,
+            CHUNK_TL_LOSS => set_once(&mut tl_loss, c, read_columns(&mut b, &c)?)?,
             CHUNK_L_NETWORKS => set_once(&mut l_networks, c, read_l_networks(&mut b, &c)?)?,
             CHUNK_PROGRAM => match read_program(&mut b, &c, &mut saved_by) {
                 Ok(()) => {}
@@ -327,9 +327,9 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
     }
     if let Some(rows) = tl_loss {
         check_rows(rows.len(), n_tls, 0x0e, "transmission line")?;
-        for (t, &(db, second)) in tls.iter_mut().zip(&rows) {
+        for (t, &(db, f_mhz)) in tls.iter_mut().zip(&rows) {
             t.loss_db_per_m = db;
-            t.loss_second = second;
+            t.loss_freq_mhz = f_mhz;
         }
     }
     let l_networks = l_networks.unwrap_or_default();
@@ -568,7 +568,7 @@ fn read_tl(b: &mut Bytes, off: usize) -> Result<TransmissionLine, EzError> {
         length_m: (length_m != 0.0).then_some(length_m),
         velocity_factor,
         loss_db_per_m: 0.0,
-        loss_second: 0.0,
+        loss_freq_mhz: 0.0,
     })
 }
 
@@ -712,7 +712,7 @@ fn read_insulation(b: &mut Bytes, c: &Chunk) -> Result<Vec<Insulation>, EzError>
         .collect()
 }
 
-/// Chunks `0x0d` (resistivity, factor per wire) and `0x0e` (dB/m, second value per TL).
+/// Chunk `0x0d`: resistivity and factor, a pair per wire.
 fn read_pairs(b: &mut Bytes, c: &Chunk) -> Result<Vec<(f32, f32)>, EzError> {
     let n = rows_chunk(b, c, 8)?;
     (0..n)
@@ -720,6 +720,14 @@ fn read_pairs(b: &mut Bytes, c: &Chunk) -> Result<Vec<(f32, f32)>, EzError> {
             let [a, z] = b.f32s::<2>(c.start + 7 + 8 * i)?;
             Ok((a, z))
         })
+        .collect()
+}
+
+/// Chunk `0x0e`: every line's dB/m, then every line's loss frequency.
+fn read_columns(b: &mut Bytes, c: &Chunk) -> Result<Vec<(f32, f32)>, EzError> {
+    let n = rows_chunk(b, c, 8)?;
+    (0..n)
+        .map(|i| Ok((b.f32(c.start + 7 + 4 * i)?, b.f32(c.start + 7 + 4 * (n + i))?)))
         .collect()
 }
 

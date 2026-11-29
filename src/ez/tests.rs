@@ -445,7 +445,7 @@ fn transmission_lines() {
     e.h16(0x78, 2);
     e.tl(0, 1, 50.0, 2, 50.0, -75.0, 0.0, 0.66);
     e.tl(1, 1, 50.0, -1, 0.0, 450.0, 1.2192, 1.0);
-    e.rows(0x0e, 2, &[0.0, 0.0, 0.049212597, 0.0]);
+    e.rows(0x0e, 2, &[0.0, 0.049212597, 0.0, 14.2]);
     let f = e.read();
     let t = &f.model.transmission_lines;
     assert_eq!(
@@ -461,7 +461,8 @@ fn transmission_lines() {
     assert_eq!(t[1].end2, TlEnd2::ShortedStub);
     assert!(!t[1].reversed());
     assert_eq!(t[1].length_m, Some(1.2192));
-    assert_eq!(t[1].loss_db_per_m, 0.049212597);
+    assert_eq!((t[1].loss_db_per_m, t[1].loss_freq_mhz), (0.049212597, 14.2));
+    assert_eq!((t[0].loss_db_per_m, t[0].loss_freq_mhz), (0.0, 0.0));
     assert!(f.report.unclaimed.is_empty());
 
     // Wire number -2 is an open stub (stub-open.ez).

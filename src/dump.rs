@@ -259,8 +259,8 @@ pub fn dump(file: &EzFile) -> String {
                     f(t.loss_db_per_m)
                 );
             }
-            if t.loss_second != 0.0 {
-                let _ = write!(o, ", second loss value {}", f(t.loss_second));
+            if t.loss_freq_mhz != 0.0 {
+                let _ = write!(o, " at {} MHz", f(t.loss_freq_mhz));
             }
             o.push('\n');
         }
