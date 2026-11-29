@@ -214,6 +214,39 @@ fn unknown_layouts_are_refused() {
     let mut bytes = Ez::base().bytes();
     bytes.push(0);
     assert!(read_ez(&bytes).is_err());
+
+    // Four zero bytes are taken as the end only at the very end.
+    let mut bytes = Ez::base().bytes();
+    bytes.extend([0, 0, 0, 0, 0x0c, 0, 0x04, 0]);
+    assert!(read_ez(&bytes).is_err());
+}
+
+#[test]
+fn four_zero_bytes_end_a_v5_alpha_file() {
+    let mut e = Ez::base();
+    e.chunk(0x0b, options_chunk("x", "", [0.0; 3]));
+    e.h32(0x90, 500_003);
+    let mut bytes = e.bytes();
+    bytes.extend([0; 4]);
+    let f = read_ez(&bytes).expect("decodes");
+    assert_eq!(f.model, e.read().model);
+    assert!(f.report.unclaimed.is_empty());
+    assert!(f.report.notes.is_empty());
+}
+
+#[test]
+fn fast_ground_is_its_own_model() {
+    let mut e = Ez::base();
+    e.h8(0x36, b'R')
+        .h8(0x7B, b'F')
+        .h16(0x02, 1)
+        .hf(0xAA, 0.005)
+        .hf(0xAE, 13.0);
+    let Ground::Real { model, media } = e.read().model.ground else {
+        panic!()
+    };
+    assert_eq!(model, RealGroundModel::Fast);
+    assert_eq!(media.len(), 1);
 }
 
 #[test]
@@ -328,8 +361,8 @@ fn real_ground_media() {
         }
     );
 
-    // Real ground needs a model code and at least one medium.
-    e.h8(0x7B, b'F');
+    // Real ground needs a known model code and at least one medium.
+    e.h8(0x7B, b'Q');
     assert_eq!(e.err().offset, Some(0x7B));
     e.h8(0x7B, b'M').h16(0x02, 0);
     assert_eq!(e.err().offset, Some(0x02));
@@ -392,6 +425,15 @@ fn loads() {
             denominator: [7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
         }
     );
+
+    // Old files with a blank load type: 'Z' at 0x50 means R + jX, and 'S'
+    // Laplace (the rows hold coefficients, with R + jX = 0).
+    e.h8(0x75, b' ').h8(0x50, b'Z');
+    assert!(matches!(e.read().model.loads[0].value, LoadValue::Impedance { .. }));
+    e.h8(0x50, b'S');
+    let f = e.read();
+    assert!(matches!(f.model.loads[0].value, LoadValue::Laplace { .. }));
+    assert!(f.report.unclaimed.is_empty());
 
     let mut e = Ez::base();
     e.h16(0x34, 1).h8(0x75, b'Q').load(0, 1, 30.0, 1.0, 1.0);
@@ -579,6 +621,31 @@ fn options_chunk(a: &str, b: &str, sweep: [f32; 3]) -> Vec<u8> {
 }
 
 #[test]
+fn options_strings_that_dont_fit_keep_the_sweep() {
+    // The first length at +7 and 0 at +9, as in a file made by MultiNEC.
+    let mut d = options_chunk("", "C:\\EZW\\$Sweep$.txt", [7.0, 7.3, 0.1]);
+    put(&mut d, 7, &11i16.to_le_bytes());
+    d.splice(33..33, *b"$Freqs$.txt");
+    let mut e = Ez::base();
+    e.chunk(0x0b, d);
+    let f = e.read();
+    assert_eq!(
+        f.model.sweep,
+        Some(Sweep {
+            start_mhz: 7.0,
+            stop_mhz: 7.3,
+            step_mhz: 0.1
+        })
+    );
+    assert!(
+        f.report.notes.iter().any(|n| n.contains("don't fill")),
+        "{:?}",
+        f.report.notes
+    );
+    assert!(f.report.unclaimed.is_empty());
+}
+
+#[test]
 fn sweep_and_saved_by() {
     let mut e = Ez::base();
     e.chunk(0x0b, options_chunk("x", "", [0.0; 3]));
@@ -635,7 +702,14 @@ fn sweep_and_saved_by() {
 
 #[test]
 fn version_text_from_the_header_code() {
-    for (code, text) in [(60_000_025, "6.0.25"), (50_000_001, "5.0.1"), (40_000_035, "4.0.35")] {
+    for (code, text) in [
+        (60_000_025, "6.0.25"),
+        (50_000_001, "5.0.1"),
+        (40_000_035, "4.0.35"),
+        (500_003, "A5.0.3"),
+        (501_003, "B5.0.3"),
+        (502_003, "code 502003"),
+    ] {
         let mut e = Ez::base();
         e.h32(0x90, code);
         assert_eq!(e.read().model.saved_by.version_text().as_deref(), Some(text));

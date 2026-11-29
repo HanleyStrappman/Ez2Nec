@@ -134,7 +134,6 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
         (0x3D, 3, "header 0x3D (FF FF 18 in most files)"),
         (0x42, 2, "header 0x42 ('FT' in most files)"),
         (0x44, 4, "header 0x44 (float 1304.0 in every file)"),
-        (0x50, 1, "header 0x50 ('Z'; 'S' with RLC or Laplace loads)"),
         (0x59, 1, "header 0x59 ('Z'; 'R' with L networks; v6 and later)"),
         (0x6A, 1, "header 0x6A (set in some files before v6)"),
         (0x72, 2, "header 0x72"),
@@ -142,15 +141,22 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
         (0x76, 2, "header 0x76"),
         (0x84, 4, "header 0x84 (a float in some files before v6)"),
         (0x88, 4, "header 0x88 (float 0 or 5)"),
+        // 2 in 146 files from v4 and earlier. EZNEC 7 opens 1dp.EZ (2 here)
+        // and saves it with 0, and the model is unchanged.
+        (0x8C, 1, "header 0x8C (2 in some files before v6; EZNEC 7 saves 0)"),
         (0x94, 4, "header 0x94 (float 40 in v6 and later)"),
         (0xA2, 1, "header 0xA2 (ground model copy, v7)"),
     ] {
         b.unknown(off, len, label)?;
     }
 
-    // Load type applies to every load in the model. Old files leave it blank
-    // for R + jX loads.
+    // Load type applies to every load in the model. Header 0x50 is 'Z' with
+    // R + jX loads and 'S' with RLC or Laplace loads. Old files (no version
+    // code) leave 0x75 blank: with 'Z' at 0x50 the loads are R + jX, and with
+    // 'S' every load row holds Laplace coefficients and R + jX = 0.
+    let impedance_or_s = b.u8(0x50)?;
     let load_type = match b.u8(0x75)? {
+        b' ' if impedance_or_s == b'S' => b'L',
         b' ' => b'Z',
         c => c,
     };
@@ -223,6 +229,14 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
         }
     }
 
+    // Files with no version code often have floats here: 90 and 90 at
+    // −2 and +2, then 0 or 1, 0 or 355, 0, 1 or 5 at +6, +0x0E and +0x12
+    // (355 and 5 with a 3D plot). Plot settings, it seems.
+    b.unknown(
+        records_end,
+        0x16,
+        "bytes 0x00…0x15 after the records (old files: floats 90, 90, …)",
+    )?;
     // Seen once, in a v7 file saved with a ground-wave observation height.
     b.unknown(records_end + 0x16, 1, "byte 0x16 after the records ('E' in one file)")?;
     b.unknown(records_end + 0x33, 1, "byte 0x33 after the records ('S' in one file)")?;
@@ -251,6 +265,11 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
         }
         let tag = b.i16(pos)? as u16;
         let len = b.i16(pos + 2)? as u16 as usize;
+        // Files saved by the v5 alpha builds (header 0x90 code 500003 or
+        // 500004) end with four zero bytes after the last chunk.
+        if tag == 0 && len == 0 && data.len() - pos == 4 {
+            break;
+        }
         if len < 4 || pos + len > data.len() {
             return Err(EzError::at(
                 pos,
@@ -263,7 +282,7 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
             end: pos + len,
         };
         match tag {
-            CHUNK_OPTIONS => set_once(&mut options, c, read_options(&mut b, &c)?)?,
+            CHUNK_OPTIONS => set_once(&mut options, c, read_options(&mut b, &c, &mut notes)?)?,
             CHUNK_INSULATION => set_once(&mut insulation, c, read_insulation(&mut b, &c)?)?,
             CHUNK_WIRE_LOSS => set_once(&mut wire_loss, c, read_pairs(&mut b, &c)?)?,
             CHUNK_TL_LOSS => set_once(&mut tl_loss, c, read_pairs(&mut b, &c)?)?,
@@ -364,6 +383,7 @@ pub fn read_ez(data: &[u8]) -> Result<EzFile, EzError> {
             model: match ground_model_code {
                 b'M' => RealGroundModel::Mininec,
                 b'H' => RealGroundModel::HighAccuracy,
+                b'F' => RealGroundModel::Fast,
                 c => return Err(bad_code(0x7B, "real ground model", c)),
             },
             media,
@@ -648,7 +668,7 @@ fn check_rows(rows: usize, expected: usize, tag: u16, what: &str) -> Result<(), 
 }
 
 /// Chunk `0x0b`: sweep settings and two strings (a sweep output file name, it seems).
-fn read_options(b: &mut Bytes, c: &Chunk) -> Result<Option<Sweep>, EzError> {
+fn read_options(b: &mut Bytes, c: &Chunk, notes: &mut Vec<String>) -> Result<Option<Sweep>, EzError> {
     chunk_prefix(b, c, &[1])?;
     c.need(33)?;
     let s = c.start;
@@ -658,20 +678,26 @@ fn read_options(b: &mut Bytes, c: &Chunk) -> Result<Option<Sweep>, EzError> {
     let len_b = b.i32(s + 13)?;
     b.unknown(s + 17, 4, "chunk 0x0b +17")?;
     let [start_mhz, stop_mhz, step_mhz] = b.f32s::<3>(s + 21)?;
-    let (Ok(len_a), Ok(len_b)) = (usize::try_from(len_a), usize::try_from(len_b)) else {
-        return Err(EzError::at(
-            s + 9,
-            format!("chunk 0x0b string lengths {len_a}, {len_b}"),
-        ));
+    // The two strings are file names that nothing here uses. When their
+    // lengths don't fill the chunk (one file "Created from MultiNEC" has the
+    // first length at +7 and 0 at +9), keep the sweep and leave the rest.
+    let p = 33;
+    let fits = match (usize::try_from(len_a), usize::try_from(len_b)) {
+        (Ok(a), Ok(b)) => a.checked_add(b).and_then(|n| n.checked_add(p + 2)) == Some(c.len()),
+        _ => false,
     };
-    let mut p = 33;
-    c.need(p + len_a + len_b + 2)?;
-    b.unknown(s + p, len_a, "chunk 0x0b string 1")?;
-    p += len_a;
-    b.unknown(s + p, len_b, "chunk 0x0b string 2")?;
-    p += len_b;
-    b.unknown(s + p, 2, "chunk 0x0b end (int16 12345 in every file)")?;
-    c.done(p + 2)?;
+    if fits {
+        let (len_a, len_b) = (len_a as usize, len_b as usize);
+        b.unknown(s + p, len_a, "chunk 0x0b string 1")?;
+        b.unknown(s + p + len_a, len_b, "chunk 0x0b string 2")?;
+        b.unknown(s + p + len_a + len_b, 2, "chunk 0x0b end (int16 12345 in every file)")?;
+    } else {
+        notes.push(format!(
+            "chunk 0x0b string lengths {len_a} and {len_b} don't fill its {} data bytes; the sweep is read and the strings are left",
+            c.len()
+        ));
+        b.unknown(s + p, c.len() - p, "chunk 0x0b strings (lengths don't match)")?;
+    }
     Ok(
         (start_mhz != 0.0 || stop_mhz != 0.0 || step_mhz != 0.0).then_some(Sweep {
             start_mhz,

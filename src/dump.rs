@@ -102,6 +102,7 @@ pub fn dump(file: &EzFile) -> String {
             let name = match model {
                 RealGroundModel::Mininec => "MININEC",
                 RealGroundModel::HighAccuracy => "high accuracy",
+                RealGroundModel::Fast => "fast (pre-v4; EZNEC opens it as high accuracy)",
             };
             let _ = writeln!(o, "Ground:     real, {name}, {} media", media.len());
             for (i, g) in media.iter().enumerate() {

@@ -250,6 +250,10 @@ pub enum Ground {
 pub enum RealGroundModel {
     Mininec,
     HighAccuracy,
+    /// "Real, Fast (reflection coefficient)", from EZNEC before v4.0. EZNEC
+    /// v4 and later open it as the high-accuracy ground, and so does the
+    /// deck writer.
+    Fast,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -316,7 +320,21 @@ impl SavedBy {
             return Some(v.clone());
         }
         let c = self.version_code;
-        (c != 0).then(|| format!("{}.{}.{}", c / 10_000_000, (c / 100_000) % 100, c % 100_000))
+        if c == 0 {
+            return None;
+        }
+        if c < 10_000_000 {
+            // The v5 pre-release builds: 500009 is "vA5.0.9 Alpha" and
+            // 501003 "vB5.0.3 Beta" in files that also carry chunk 0x65:
+            // major × 100000 + stage × 1000 + build, with no minor number.
+            let stage = match (c / 1_000) % 100 {
+                0 => "A",
+                1 => "B",
+                _ => return Some(format!("code {c}")),
+            };
+            return Some(format!("{stage}{}.0.{}", c / 100_000, c % 1_000));
+        }
+        Some(format!("{}.{}.{}", c / 10_000_000, (c / 100_000) % 100, c % 100_000))
     }
 }
 

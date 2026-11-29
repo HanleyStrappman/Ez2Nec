@@ -773,7 +773,10 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
                 )
             };
             match model {
-                RealGroundModel::HighAccuracy => {
+                RealGroundModel::HighAccuracy | RealGroundModel::Fast => {
+                    if *model == RealGroundModel::Fast {
+                        w.note("the model's \"Real, Fast\" ground (EZNEC before v4.0) is written as the high-accuracy ground, as EZNEC v4 and later open it");
+                    }
                     ground.card(
                         "GN",
                         &[2, 0, 0, 0],
@@ -815,7 +818,7 @@ fn cards_at(m: &EzModel, options: &Options, f_mhz: f64) -> Result<Cards, Convert
         && !matches!(
             m.ground,
             Ground::Real {
-                model: RealGroundModel::HighAccuracy,
+                model: RealGroundModel::HighAccuracy | RealGroundModel::Fast,
                 ..
             }
         )

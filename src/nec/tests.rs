@@ -550,6 +550,20 @@ fn grounds() {
         assert_eq!(cards(&d, "GN"), ["2 0 0 0 13 0.005"]);
         assert!(cards(&d, "GD").is_empty());
         assert_eq!(cards(&d, "RP"), ["0 1 361 1000 67 0 0 1"]);
+        assert!(!d.notes.iter().any(|n| n.contains("Real, Fast")));
+    }
+
+    // The pre-v4 "Real, Fast" ground is written as high accuracy, as EZNEC
+    // v4 opens it, with a note.
+    let mut fast = m.clone();
+    if let Ground::Real { model, .. } = &mut fast.ground {
+        *model = RealGroundModel::Fast;
+    }
+    for engine in ENGINES {
+        let d = deck(&fast, engine);
+        assert_eq!(cards(&d, "GN"), ["2 0 0 0 13 0.005"]);
+        assert!(cards(&d, "GD").is_empty());
+        assert!(d.notes.iter().any(|n| n.contains("Real, Fast")));
     }
 
     // The MININEC-type ground: perfect for the currents, real for the far

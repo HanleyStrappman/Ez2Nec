@@ -32,6 +32,7 @@ cards are the engine's own:
 | Shorted or open stub | `TL` to a dummy wire | the same | the same |
 | Free space, perfect ground | no `GN`, `GN 1` | the same | the same |
 | Real, high accuracy | `GN 2` | `GN 2` | `GN 2` |
+| Real, Fast (before EZNEC v4.0) | `GN 2`, as EZNEC v4 opens it | the same | the same |
 | Second ground medium | `GD`, `RP 3` | `GD` | left out: NEC-5 has no card for it |
 | Real, MININEC | `GN 1`, `GD`, `RP 3` | `GN 1`, `GD` | `GN 1`, `GD` for the one medium (not a second medium) |
 | Ground wave distance and observation height | `RP 1`; the field is near zero over the MININEC-type ground | the same | `RP 1` |
